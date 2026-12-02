@@ -1,5 +1,5 @@
 import {filterTracts, summarizeTracts} from './filter.js';
-import {formatValue, renderProfile} from './profile.js';
+import {clearProfile, formatValue, renderProfile} from './profile.js';
 import {transitionColors} from './map.js';
 import {escapeHTML, htmlToElement} from './template-tools.js';
 import {initializeCategorySummary} from './category-summary.js';
@@ -19,14 +19,20 @@ export function initializeDashboard(data, map) {
   const status = document.querySelector('#status');
   const search = document.querySelector('#tract-search');
   const transition = document.querySelector('#transition-filter');
+  const profileTitle = document.querySelector('#profile-title');
+  const mapProfileLink = document.querySelector('#map-profile-link');
+  const mapSearchStatus = document.querySelector('#map-search-status');
+  const showSelectedTract = document.querySelector('#show-selected-tract');
+  const tractResults = document.querySelector('#tract-results');
+  const totalsNote = document.querySelector('#filter-totals-note');
   const pillButtons = new Map();
   const highlightCategory = initializeCategorySummary(data);
 
   const clearSelection = () => {
     selectedTract = null;
     map?.select(null);
-    document.querySelector('#profile-title').textContent = 'Select a tract';
-    document.querySelector('#profile-details').replaceChildren();
+    clearProfile();
+    mapProfileLink.hidden = true;
   };
 
   const updateSelectionButtons = () => {
@@ -41,6 +47,7 @@ export function initializeDashboard(data, map) {
     selectedTract = geoid;
     renderProfile(feature.properties, data);
     map?.select(geoid);
+    mapProfileLink.hidden = !map;
     updateSelectionButtons();
     status.textContent = `Selected tract ${feature.properties.tract_name}. Details updated in the tract profile.`;
   };
@@ -56,15 +63,16 @@ export function initializeDashboard(data, map) {
         <td>${escapeHTML(formatValue(p.late_count, 0))}</td>
         <td>${escapeHTML(formatValue(poverty?.value))}</td>
       </tr>`);
-      row.querySelector('button').addEventListener('click', () => selectTract(p.tract_geoid));
+      row.querySelector('button').addEventListener('click', () => {
+        selectTract(p.tract_geoid);
+        profileTitle.focus({preventScroll: true});
+        profileTitle.scrollIntoView?.({block: 'start'});
+      });
       fragment.append(row);
     }
-    if (!activeTracts.length) {
-      fragment.append(htmlToElement('<tr><td colspan="6">No tracts match these filters. Try another search or reset filters.</td></tr>'));
-    }
     document.querySelector('#tract-rows').replaceChildren(fragment);
-    document.querySelector('#tract-table-caption').textContent =
-      `${activeTracts.length} matching tracts. Select a tract for its profile. Poverty: ACS 2020–2024.`;
+    tractResults.hidden = !activeTracts.length;
+    totalsNote.hidden = tractResults.hidden;
   };
 
   const renderFilteredViews = () => {
@@ -80,10 +88,15 @@ export function initializeDashboard(data, map) {
     map?.filter(activeGeoids);
     highlightCategory(state.transition);
     const summary = summarizeTracts(activeTracts);
+    const query = state.query.trim();
+    mapSearchStatus.hidden = !query;
+    mapSearchStatus.textContent = query ? `${summary.tracts} ${summary.tracts === 1 ? 'tract matches' : 'tracts match'} the current search and category.` : '';
     const missingNote = summary.earlyMissing || summary.lateMissing ?
       ` Missing counts: ${summary.earlyMissing} early-period and ${summary.lateMissing} recent-period tracts; affected totals are unavailable.` : '';
     document.querySelector('#filter-summary').textContent =
-      `${summary.tracts} of ${features.length} tracts · Firearm assault injuries: 2020–2022 ${formatValue(summary.earlyTotal, 0)}; 2023–2025 ${formatValue(summary.lateTotal, 0)}; net change ${formatValue(summary.change, 0)}.${missingNote}${selectionNote}`;
+      (summary.tracts ?
+        `${summary.tracts} of ${features.length} tracts · Firearm assault injuries: 2020–2022 ${formatValue(summary.earlyTotal, 0)}; 2023–2025 ${formatValue(summary.lateTotal, 0)}; net change ${formatValue(summary.change, 0)}.${missingNote}` :
+        'No tracts match. Try another search or reset filters.') + selectionNote;
     const searched = summarizeTracts(filterTracts(features, {...state, transition: 'all'}));
     for (const [label, button] of pillButtons) {
       const count = label === 'all' ? searched.tracts : (searched.categories[label] || 0);
@@ -92,11 +105,19 @@ export function initializeDashboard(data, map) {
     }
   };
 
+  const resetFilters = () => {
+    state.query = '';
+    state.transition = 'all';
+    search.value = '';
+    transition.value = 'all';
+    renderFilteredViews();
+  };
+
   for (const label of ['all', ...Object.keys(transitionColors)]) {
     const color = transitionColors[label];
     const button = htmlToElement(`<button type="button" aria-pressed="false">
       ${color ? '<span class="swatch" aria-hidden="true"></span>' : ''}
-      ${escapeHTML(label === 'all' ? 'All categories' : label)}: <span class="category-count">0</span>
+      ${escapeHTML(label === 'all' ? 'All groups' : label)}: <span class="category-count">0</span>
     </button>`);
     if (color) {
       button.querySelector('.swatch').style.backgroundColor = color;
@@ -118,30 +139,34 @@ export function initializeDashboard(data, map) {
     state.transition = transition.value;
     renderFilteredViews();
   });
-  document.querySelector('#reset-filters').addEventListener('click', () => {
-    state.query = '';
-    state.transition = 'all';
-    search.value = '';
-    transition.value = 'all';
-    renderFilteredViews();
-  });
+  document.querySelector('#reset-filters').addEventListener('click', resetFilters);
+  if (map) {
+    showSelectedTract.hidden = false;
+    showSelectedTract.addEventListener('click', () => {
+      map.focus(selectedTract);
+      const mapElement = document.querySelector('#map');
+      mapElement.focus({preventScroll: true});
+      mapElement.scrollIntoView?.({block: 'start'});
+    });
+  }
   document.querySelector('#reset').addEventListener('click', () => {
     clearSelection();
     updateSelectionButtons();
     map?.reset();
     status.textContent = 'Selection cleared. Map reset; current filters retained.';
   });
+  for (const link of document.querySelectorAll('a[href="#address-lookup"]')) {
+    link.addEventListener('click', () => {
+      document.querySelector('#address-lookup').open = true;
+    });
+  }
   for (const control of [search, transition, document.querySelector('#reset-filters'), document.querySelector('#reset')]) {
     control.disabled = false;
   }
   renderFilteredViews();
   const selectAddressTract = (geoid) => {
     if (!byGeoid.has(geoid)) return false;
-    state.query = '';
-    state.transition = 'all';
-    search.value = '';
-    transition.value = 'all';
-    renderFilteredViews();
+    resetFilters();
     selectTract(geoid);
     map?.focus(geoid);
     return true;

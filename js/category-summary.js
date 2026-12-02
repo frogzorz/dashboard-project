@@ -1,6 +1,30 @@
 import {formatValue} from './profile.js';
 import {escapeHTML, htmlToElement} from './template-tools.js';
-import {groupDescriptions, measureDescription} from './comparison-copy.js';
+import {measureDescription} from './comparison-copy.js';
+import {transitionColors} from './map.js';
+
+/**
+ * Position an exported ACS margin of error on the percentage display scale.
+ * @param {Object} row R-exported estimate and margin of error.
+ * @return {?Object} Display bounds; original bounds remain available in text.
+ */
+export function intervalPosition(row) {
+  if (!Number.isFinite(row.value) || !Number.isFinite(row.moe) || row.moe < 0) return null;
+  const lower = row.value - row.moe;
+  const upper = row.value + row.moe;
+  const left = Math.max(0, Math.min(100, lower));
+  const right = Math.max(0, Math.min(100, upper));
+  return {lower, upper, left, width: right - left, clipped: lower < 0 || upper > 100};
+}
+
+/**
+ * Reuse the map palette while keeping category text as the accessible label.
+ * @param {string} group Canonical transition category.
+ * @return {string} Decorative map-color icon.
+ */
+function categoryIcon(group) {
+  return `<span class="swatch" aria-hidden="true" style="background:${transitionColors[group]}"></span>`;
+}
 
 /**
  * Format display precision while keeping very small positive values distinct.
@@ -72,13 +96,18 @@ export function comparisonCell(row, tract, observations, mode, definition) {
 export function initializeCategorySummary(data) {
   const modeSelect = document.querySelector('#comparison-mode');
   const measureSelect = document.querySelector('#comparison-measure');
+  const axis = document.querySelector('.comparison-axis');
   let activeCategory = 'all';
   const updateHighlight = (category) => {
     activeCategory = category;
     for (const cell of document.querySelectorAll('#category-comparison [data-category]')) {
       cell.classList.toggle('active-category', cell.dataset.category === category);
     }
-    const message = `${measureDescription(data.definitions.get(measureSelect.value)).label}. ${modeSelect.value === 'population' ? 'Population and household estimates' : 'Typical Census tract'}.${data.metadata.transition_groups.includes(category) ? ` ${category} highlighted.` : ''}`;
+    const highlight = data.metadata.transition_groups.includes(category) ? ` ${category} highlighted by the map filter.` : '';
+    const definition = data.definitions.get(measureSelect.value);
+    const approach = modeSelect.value === 'tract' ? 'Typical Census tract' :
+      (definition.domain === 'SVI' ? 'Population-weighted tract ranks' : 'Pooled population and household estimates');
+    const message = `${approach}. Comparing all four groups using all tracts with data.${highlight}`;
     const status = document.querySelector('#comparison-status');
     if (status.textContent !== message) status.textContent = message;
   };
@@ -95,11 +124,13 @@ export function initializeCategorySummary(data) {
     const isSVI = definition.domain === 'SVI';
     const copy = measureDescription(definition);
     document.querySelector('#measure-title').textContent = copy.label;
-    document.querySelector('#measure-description').textContent = `${copy.description} Source: ${isSVI ? 'SVI 2022, based on 2018–2022 Census estimates.' : 'American Community Survey, 2020–2024.'}`;
+    document.querySelector('#measure-description').textContent = `${copy.description} ${isSVI ? 'SVI 2022, based on 2018–2022 Census estimates.' : 'American Community Survey, 2020–2024.'}`;
     document.querySelector('#comparison-reading-guide').textContent = isSVI ?
-      `${modeSelect.value === 'population' ? 'Population-weighted mean tract ranks' : 'Typical-tract ranks'}, 0–1. Higher means higher relative social vulnerability, not a percentage of vulnerable residents or a firearm-violence score.` :
-      `${modeSelect.value === 'population' ? 'Estimated percentages for each group.' : 'Typical-tract percentages; each tract has equal weight.'} All bars use the same 0–100% scale.`;
+      `${modeSelect.value === 'population' ? 'Population-weighted mean tract ranks' : 'Typical-tract ranks'}, 0–1. Higher means higher relative social vulnerability, not a percentage of vulnerable residents or a firearm-violence score. Margins of error are not available for SVI here.` :
+      (modeSelect.value === 'population' ? 'Shading shows the approximate 90% margin-of-error range. “pp” means percentage points.' : 'Typical-tract percentages give each tract equal weight.');
     const list = document.createDocumentFragment();
+    const details = document.createDocumentFragment();
+    let hasBars = false;
     for (const group of data.metadata.transition_groups) {
       const weighted = data.populationGroups.get(`${group}:${definition.id}`);
       const profile = data.categoryProfiles.get(group);
@@ -109,29 +140,42 @@ export function initializeCategorySummary(data) {
       const cell = comparisonCell(weighted, tract, observations, modeSelect.value, definition);
       const n = modeSelect.value === 'population' ? weighted.n_valid : (tract?.n_valid || 0);
       const estimate = Number.isFinite(value) ? `${measureNumber(value, definition)}${isSVI ? ' / 1' : '%'}` : cell.estimate;
+      const interval = modeSelect.value === 'population' && !isSVI ? intervalPosition(weighted) : null;
       const uncertainty = modeSelect.value === 'population' && !isSVI && weighted.value !== null ?
-        (weighted.moe === null ? 'Margin of error unavailable.' : `Approximate margin of error: ±${measureNumber(weighted.moe, definition)} percentage points (90%).`) :
+        (interval === null ? 'Margin of error unavailable.' : `Approximate margin of error: ±${measureNumber(weighted.moe, definition)} percentage points (90%). Range: ${measureNumber(interval.lower, definition)}%–${measureNumber(interval.upper, definition)}%.${interval.clipped ? ' Band clipped at the 0–100% display limits.' : ''}`) :
         (modeSelect.value === 'tract' && Number.isFinite(tract?.median) ? `Middle half of tract values: ${measureNumber(tract.q25, definition)}–${measureNumber(tract.q75, definition)}${isSVI ? '' : '%'}. This shows variation, not a confidence interval.` : '');
+      const margin = interval ? `±${measureNumber(weighted.moe, definition)} pp` : (uncertainty && modeSelect.value === 'population' ? 'Margin of error unavailable' : '');
       const item = htmlToElement(`<li class="comparison-item" data-category="${escapeHTML(group)}">
-        <div><strong>${escapeHTML(group)}</strong><span class="comparison-note">${escapeHTML(groupDescriptions[group])}</span>
-          <span class="comparison-note">${profile.n_tracts} ${profile.n_tracts === 1 ? 'Census tract' : 'Census tracts'} · ${escapeHTML(formatValue(profile.total_population, 0))} estimated residents</span></div>
-        <div><strong class="comparison-estimate">${escapeHTML(estimate)}</strong>
-          <div class="comparison-track" aria-hidden="true"><span class="comparison-bar"></span></div>
-          <div class="comparison-axis" aria-hidden="true"><span>${isSVI ? '0' : '0%'}</span><span>${isSVI ? '1' : '100%'}</span></div>
-          ${uncertainty ? `<p class="comparison-note">${escapeHTML(uncertainty)}</p>` : ''}
-          ${modeSelect.value === 'population' && weighted.high_uncertainty ? '<p class="comparison-caution">Interpret with care: the margin of error is at least as large as the estimate.</p>' : ''}
-          ${n > 0 && n < 5 ? `<p>${n === 1 ? '* One tract only; interpret with care.' : '* Fewer than five measured tracts; interpret with care.'}</p>` : ''}
-          <details class="comparison-data-note"><summary>Data availability${weighted.n_missing ? ` (${weighted.n_valid} of ${weighted.n_total} tracts)` : ''}</summary><p>${escapeHTML(cell.note)}</p></details>
+        <div><strong>${categoryIcon(group)}${escapeHTML(group)}</strong>
+          <span class="comparison-note">${n === profile.n_tracts ? n : `${n} of ${profile.n_tracts}`} ${profile.n_tracts === 1 ? 'tract' : 'tracts'}${n < profile.n_tracts ? ' with data' : ''}</span>
         </div>
+        <div class="comparison-track" aria-hidden="true"><span class="comparison-bar"></span>${interval ? '<span class="comparison-interval"></span>' : ''}</div>
+        <div class="comparison-stat"><strong class="comparison-estimate">${escapeHTML(estimate)}</strong>
+          ${margin ? `<span class="comparison-note">${escapeHTML(margin)}</span>` : ''}
+        </div>
+        ${modeSelect.value === 'population' && weighted.high_uncertainty ? '<p class="comparison-caution">The margin of error is at least as large as the estimate.</p>' : ''}
+        ${n > 0 && n < 5 ? `<p class="comparison-caution">${n === 1 ? '<em>One tract only, interpret with care</em>' : 'Fewer than five measured tracts. Interpret with care.'}</p>` : ''}
       </li>`);
       const track = item.querySelector('.comparison-track');
       track.hidden = !Number.isFinite(value);
-      item.querySelector('.comparison-axis').hidden = !Number.isFinite(value);
-      if (Number.isFinite(value)) item.querySelector('.comparison-bar').style.width = `${isSVI ? value * 100 : value}%`;
-      if (n > 0 && n < 5) track.classList.add('small-group-track');
+      if (!track.hidden) {
+        hasBars = true;
+        item.querySelector('.comparison-bar').style.width = `${isSVI ? value * 100 : value}%`;
+      }
+      if (interval) {
+        const band = item.querySelector('.comparison-interval');
+        band.style.left = `${interval.left}%`;
+        band.style.width = `${interval.width}%`;
+      }
       list.append(item);
+      const population = formatValue(profile.total_population, 0);
+      details.append(htmlToElement(`<li><strong>${escapeHTML(group)}</strong> · ${escapeHTML(population)} estimated residents · ${escapeHTML(cell.note)}${uncertainty ? `<p>${escapeHTML(uncertainty)}</p>` : ''}</li>`));
     }
     document.querySelector('#comparison-overview').replaceChildren(list);
+    document.querySelector('#comparison-measure-details').replaceChildren(details);
+    axis.firstElementChild.textContent = isSVI ? '0' : '0%';
+    axis.lastElementChild.textContent = isSVI ? '1' : '100%';
+    axis.hidden = !hasBars;
     updateHighlight(activeCategory);
   };
   const render = () => {
@@ -140,7 +184,7 @@ export function initializeCategorySummary(data) {
     for (const group of data.metadata.transition_groups) {
       const profile = data.categoryProfiles.get(group);
       header.append(htmlToElement(`<th scope="col" data-category="${escapeHTML(group)}">
-        ${escapeHTML(group)}<span class="comparison-note">${profile.n_tracts} tracts; estimated population ${escapeHTML(formatValue(profile.total_population, 0))}</span>
+        ${categoryIcon(group)}${escapeHTML(group)}<span class="comparison-note">${profile.n_tracts} tracts; estimated population ${escapeHTML(formatValue(profile.total_population, 0))}</span>
       </th>`));
     }
     head.replaceChildren(header);

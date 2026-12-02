@@ -1,6 +1,9 @@
 /**
  * Apply tract-name/GEOID substring search and an optional transition filter.
-*/
+ * @param {Array} features Exported tract features.
+ * @param {Object} state Current search text and transition filter.
+ * @return {Array} Matching tract features.
+ */
 export function filterTracts(features, state) {
   const query = state.query.trim().toLowerCase();
   return features.filter(({properties: p}) =>
@@ -11,7 +14,9 @@ export function filterTracts(features, state) {
 
 /**
  * Sum exported counts for a display subset without estimating new rates.
-*/
+ * @param {Array} features Tracts included in the summary.
+ * @return {Object} Tract and injury totals with missing-count information.
+ */
 export function summarizeTracts(features) {
   const result = features.reduce((summary, {properties: p}) => {
     summary.tracts += 1;

@@ -1,11 +1,3 @@
-// interface wording only; definitions and all estimates come from the R exports
-export const groupDescriptions = {
-  'Persistently elevated': 'At or above the injury-rate benchmark in both periods',
-  'Previously elevated': 'At or above the benchmark earlier; below it later',
-  'Newly elevated': 'Below the benchmark earlier; at or above it later',
-  'Consistently below': 'Below the benchmark in both periods',
-};
-
 const measureCopy = {
   poverty: ['People living below the poverty threshold', 'Share below the Census poverty threshold, among people with known poverty status.'],
   unemployment: ['Unemployment', 'Share unemployed among the civilian labor force, age 16 and older.'],
