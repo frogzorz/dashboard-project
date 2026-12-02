@@ -130,18 +130,21 @@
           </label>
           <button id="reset-filters" type="button" disabled>Reset filters</button>
         </div>
-        <p id="filter-help">Search and transition filters update the table and map. Select a result to open its profile.</p>
+        <p id="filter-help">Search or filter to find matching tracts on the map and in the table. Select a row to open its profile.</p>
         <p id="filter-summary" role="status" aria-live="polite" aria-atomic="true">Waiting for exported data…</p>
         <p id="filter-totals-note" hidden>Totals cover injuries assigned to the displayed tracts. Unassigned records are excluded.</p>
-        <a class="table-skip" href="#category-comparison">Skip tract results to comparison</a>
-        <div id="tract-results" class="table-scroll" tabindex="0" role="region" aria-label="Scrollable tract table" hidden>
-          <table id="tract-table">
-            <caption id="tract-table-caption">Select a tract to update its profile. Poverty is percent below the poverty threshold, ACS 2020–2024.</caption>
-            <thead><tr><th scope="col">Select tract</th><th scope="col">GEOID</th><th scope="col">Transition</th><th scope="col">2020–2022 count</th><th scope="col">2023–2025 count</th><th scope="col">Poverty (%)</th></tr></thead>
-            <tbody id="tract-rows"></tbody>
-          </table>
-        </div>
-        <p id="tract-scroll-hint" class="comparison-note">Scroll the table sideways to see all columns.</p>
+        <details id="tract-list" hidden>
+          <summary>Browse all tracts</summary>
+          <a class="table-skip" href="#category-comparison">Skip tract results to comparison</a>
+          <div id="tract-results" class="table-scroll" tabindex="0" role="region" aria-label="Scrollable tract table" hidden>
+            <table id="tract-table">
+              <caption id="tract-table-caption">Select a tract to update its profile. Poverty is percent below the poverty threshold, ACS 2020–2024.</caption>
+              <thead><tr><th scope="col">Select tract</th><th scope="col">GEOID</th><th scope="col">Transition</th><th scope="col">2020–2022 count</th><th scope="col">2023–2025 count</th><th scope="col">Poverty (%)</th></tr></thead>
+              <tbody id="tract-rows"></tbody>
+            </table>
+          </div>
+          <p id="tract-scroll-hint" class="comparison-note">Scroll the table sideways to see all columns.</p>
+        </details>
       </section>
       <section id="category-comparison" aria-labelledby="comparison-title" tabindex="-1">
         <h2 id="comparison-title">Citywide comparison by injury group</h2>

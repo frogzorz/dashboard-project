@@ -23,6 +23,8 @@ export function initializeDashboard(data, map) {
   const mapProfileLink = document.querySelector('#map-profile-link');
   const mapSearchStatus = document.querySelector('#map-search-status');
   const showSelectedTract = document.querySelector('#show-selected-tract');
+  const tractList = document.querySelector('#tract-list');
+  const tractListSummary = tractList.querySelector('summary');
   const tractResults = document.querySelector('#tract-results');
   const totalsNote = document.querySelector('#filter-totals-note');
   const pillButtons = new Map();
@@ -71,8 +73,10 @@ export function initializeDashboard(data, map) {
       fragment.append(row);
     }
     document.querySelector('#tract-rows').replaceChildren(fragment);
-    tractResults.hidden = !activeTracts.length;
-    totalsNote.hidden = tractResults.hidden;
+    const noMatches = activeTracts.length === 0;
+    tractList.hidden = noMatches;
+    tractResults.hidden = noMatches;
+    totalsNote.hidden = noMatches;
   };
 
   const renderFilteredViews = () => {
@@ -89,6 +93,7 @@ export function initializeDashboard(data, map) {
     highlightCategory(state.transition);
     const summary = summarizeTracts(activeTracts);
     const query = state.query.trim();
+    tractListSummary.textContent = query || state.transition !== 'all' ? 'Browse matching tracts' : 'Browse all tracts';
     mapSearchStatus.hidden = !query;
     mapSearchStatus.textContent = query ? `${summary.tracts} ${summary.tracts === 1 ? 'tract matches' : 'tracts match'} the current search and category.` : '';
     const missingNote = summary.earlyMissing || summary.lateMissing ?
@@ -106,6 +111,7 @@ export function initializeDashboard(data, map) {
   };
 
   const resetFilters = () => {
+    if (state.query.trim()) tractList.removeAttribute('open');
     state.query = '';
     state.transition = 'all';
     search.value = '';
@@ -133,10 +139,12 @@ export function initializeDashboard(data, map) {
   }
   search.addEventListener('input', () => {
     state.query = search.value;
+    tractList.toggleAttribute('open', Boolean(state.query.trim()));
     renderFilteredViews();
   });
   transition.addEventListener('change', () => {
     state.transition = transition.value;
+    tractList.setAttribute('open', '');
     renderFilteredViews();
   });
   document.querySelector('#reset-filters').addEventListener('click', resetFilters);
